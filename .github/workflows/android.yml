@@ -24,11 +24,11 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '9.8.2'
+          gradle-version: '9.6.0'
           cache-provider: basic
       - uses: android-actions/setup-android@v4
-      - name: Install Android 37 platform
-        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+      - name: Install stable Android 36 platform
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - name: Install web dependencies
         run: npm ci --prefix web
       - name: Test shared management logic

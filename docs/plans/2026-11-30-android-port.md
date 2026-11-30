@@ -6,7 +6,7 @@
 
 **Architecture:** Reuse the React management UI and TypeScript validation/merge logic as vendored source in this repository. A Kotlin Android host provides persistence, the narrow JavaScript bridge, Android document-picker flows, and a profile-scoped multi-tab WebView browser with session URL restoration. Each immutable account-space UUID maps to one AndroidX WebKit profile. The browser fails closed when the system WebView does not support multi-profile.
 
-**Tech Stack:** Kotlin, Android Gradle Plugin 9.6, Gradle 9.8.2, Android API 37, AndroidX WebKit 1.18, React 19, Vite 7, GitHub Actions.
+**Tech Stack:** Kotlin, Android Gradle Plugin 9.5, Gradle 9.6.0, Android API 36, AndroidX WebKit 1.18, React 19, Vite 7, GitHub Actions.
 
 ---
 

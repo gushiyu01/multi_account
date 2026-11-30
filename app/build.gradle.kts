@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = "com.multichrome.android"
-    compileSdk = 37
+    compileSdk = 36
 
     buildFeatures {
         buildConfig = true
@@ -17,7 +17,7 @@ android {
     defaultConfig {
         applicationId = "com.multichrome.android"
         minSdk = 26
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
     }
