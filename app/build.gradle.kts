@@ -25,7 +25,7 @@ android {
 
 dependencies {
     implementation("androidx.activity:activity-ktx:1.13.0")
-    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("com.google.code.gson:gson:2.13.2")
     implementation("org.bouncycastle:bcprov-jdk18on:1.84")
