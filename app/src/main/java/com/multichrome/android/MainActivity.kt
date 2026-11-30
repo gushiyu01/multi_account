@@ -34,6 +34,7 @@ import com.multichrome.android.data.PortableJson
 import com.multichrome.android.data.SpaceRuntime
 import com.multichrome.android.transfer.TransferCodec
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
