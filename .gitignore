@@ -1,0 +1,8 @@
+.gradle/
+.idea/
+local.properties
+**/build/
+web/node_modules/
+.DS_Store
+*.iml
+app/src/main/assets/web/
