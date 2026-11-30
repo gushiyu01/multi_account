@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        store = AppStore(this)
+        store = AppStore(File(filesDir, "multichrome"))
         try {
             store.initialize()
             browserSupported = BrowserProfiles.isSupported()

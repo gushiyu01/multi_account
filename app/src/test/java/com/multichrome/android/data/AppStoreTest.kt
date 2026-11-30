@@ -1,32 +1,33 @@
 package com.multichrome.android.data
 
-import android.app.Application
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import java.io.File
+import java.util.UUID
 
-@RunWith(RobolectricTestRunner::class)
 class AppStoreTest {
-    private lateinit var context: Application
     private lateinit var directory: File
 
     @Before
     fun resetStore() {
-        context = RuntimeEnvironment.getApplication()
-        directory = File(context.filesDir, "multichrome")
+        directory = File(System.getProperty("java.io.tmpdir"), "multichrome-test-${UUID.randomUUID()}")
+        directory.mkdirs()
+    }
+
+    @After
+    fun cleanStore() {
         directory.deleteRecursively()
     }
 
     @Test
     fun defaultSitesAndManagedRecordsSurviveReload() {
-        val store = AppStore(context)
+        val store = AppStore(directory)
         val initial = store.initialize()
         assertEquals(listOf("Google", "muse.ai", "GitHub"), initial.sites.map { it.name })
 
@@ -34,16 +35,16 @@ class AppStoreTest {
         val created = store.createSpace(JsonObject().apply {
             addProperty("name", "工作 GitHub")
             addProperty("note", "项目账号")
-            add("tags", com.google.gson.JsonParser.parseString("[\"work\",\"github\"]"))
-            add("siteIds", com.google.gson.JsonParser.parseString("[\"$siteId\"]"))
+            add("tags", JsonParser.parseString("[\"work\",\"github\"]"))
+            add("siteIds", JsonParser.parseString("[\"$siteId\"]"))
         })
         assertEquals(1, created.accounts.size)
         assertEquals(1, created.shortcuts.size)
 
         store.updateSpace(created.spaces.single().id, JsonObject().apply {
-            add("tags", com.google.gson.JsonParser.parseString("[\"work\"]"))
+            add("tags", JsonParser.parseString("[\"work\"]"))
         })
-        val reloaded = AppStore(context).initialize()
+        val reloaded = AppStore(directory).initialize()
         assertEquals(listOf("work"), reloaded.spaces.single().tags)
         assertEquals(created.spaces.single().id, reloaded.accounts.single().spaceId)
         assertTrue(File(directory, "store.json.bak").isFile)
@@ -51,7 +52,7 @@ class AppStoreTest {
 
     @Test
     fun siteAndAccountRemovalPreserveOtherBrowserSpaces() {
-        val store = AppStore(context)
+        val store = AppStore(directory)
         val initial = store.initialize()
         val github = initial.sites.first { it.name == "GitHub" }
         val first = store.createSpace(JsonObject().apply { addProperty("name", "一号") })

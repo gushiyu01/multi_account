@@ -1,6 +1,5 @@
 package com.multichrome.android.data
 
-import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
@@ -16,8 +15,7 @@ import java.time.Instant
 import java.util.Locale
 import java.util.UUID
 
-class AppStore(context: Context) {
-    private val root = File(context.filesDir, "multichrome")
+class AppStore(private val root: File) {
     private val storeFile = File(root, "store.json")
     private val backupFile = File(root, "store.json.bak")
     private val gson = Gson()
