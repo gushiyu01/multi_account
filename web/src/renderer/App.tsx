@@ -13,6 +13,10 @@ const emptyForm = (): Form => ({ name: '', note: '', tags: [], memorySaver: 'max
 const runtimeLabel: Record<SpaceRuntime['state'], string> = { stopped: '未启动', running: '运行中', background: '后台运行', opening: '正在打开', closing: '正在关闭', error: '状态异常' };
 const configurationGroups = [['sites', '网站空间'], ['spaces', '账号空间'], ['accounts', '账号入口'], ['shortcuts', '快捷网址']] as const;
 function remembered(key: string, fallback: string) { try { return localStorage.getItem(key) || fallback; } catch { return fallback; } }
+function initialSidebarCollapsed() {
+  const stored = remembered('mc-sidebar-collapsed', '');
+  return stored ? stored === 'true' : window.matchMedia('(max-width: 760px)').matches;
+}
 function siteHostname(url: string) { try { return new URL(url).host; } catch { return url; } }
 function SiteMark({ site, large = false }: { site: Site; large?: boolean }) { return <span className={`site-mark ${large ? 'large' : ''}`} style={{ '--site-color': site.color } as React.CSSProperties}>{site.name === 'GitHub' ? <Globe2 size={large ? 25 : 17} /> : site.name === 'Google' ? <span className="google-mark">G</span> : site.name.charAt(0).toUpperCase()}</span>; }
 function IconButton({ title, children, onClick, disabled = false, danger = false }: { title: string; children: ReactNode; onClick: () => void; disabled?: boolean; danger?: boolean }) { return <button type="button" className={`icon-button ${danger ? 'danger' : ''}`} title={title} aria-label={title} onClick={onClick} disabled={disabled}>{children}</button>; }
@@ -29,7 +33,7 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [loadError, setLoadError] = useState('');
   const [view, setView] = useState<View>(remembered('mc-view', 'sites') === 'spaces' ? 'spaces' : 'sites');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(remembered('mc-sidebar-collapsed', 'false') === 'true');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(initialSidebarCollapsed);
   const [selectedSite, setSelectedSite] = useState(remembered('mc-site', 'google'));
   const [selectedSpace, setSelectedSpace] = useState(remembered('mc-space', ''));
   const [query, setQuery] = useState('');
@@ -92,6 +96,12 @@ export default function App() {
   useEffect(() => { void refresh(); const timer = window.setInterval(() => { if (!busyRef.current) void refresh(); }, 5000); return () => window.clearInterval(timer); }, []);
   useEffect(() => { try { localStorage.setItem('mc-view', view); localStorage.setItem('mc-site', selectedSite); localStorage.setItem('mc-space', selectedSpace); } catch {} }, [view, selectedSite, selectedSpace]);
   useEffect(() => { try { localStorage.setItem('mc-sidebar-collapsed', String(sidebarCollapsed)); } catch {} }, [sidebarCollapsed]);
+  useEffect(() => {
+    if (sidebarCollapsed) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setSidebarCollapsed(true); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sidebarCollapsed]);
   useEffect(() => { setAccountQuery(''); }, [view, site?.id]);
   useEffect(() => {
     const list = accountListRef.current;
@@ -140,8 +150,9 @@ export default function App() {
   function addAccount(targetSite = site?.id || '', targetSpace = '') { show('account', '', { siteId: targetSite, spaceId: targetSpace, choice: targetSpace ? 'existing' : 'new' }); }
   function editShortcut(target: Shortcut) { show('shortcut', target.id, { title: target.title, url: target.url, siteId: target.siteId || '', spaceId: target.spaceId }); }
   function openShortcut(target: Shortcut) { void perform(`open-${target.id}`, () => api.openUrl(target.spaceId, target.url), isPreview ? '演示：已模拟在所属账号空间打开标签' : isAndroid ? '已在该账号空间的应用内浏览器打开页面' : '已发送到该账号空间的 Chrome 标签'); }
-  function chooseSpace(id: string) { setSelectedSpace(id); }
+  function chooseSpace(id: string) { setSelectedSpace(id); setSidebarCollapsed(true); }
   function chooseSite(item: Site) {
+    setSidebarCollapsed(true);
     setAccountQuery('');
     setSelectedSite(item.id);
     const accounts = data?.accounts.filter(a => a.siteId === item.id && (matchesSite(item) || matchesAccount(a))) || [];
@@ -276,13 +287,14 @@ export default function App() {
   </section>;
 
   return <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
-    <aside id="main-sidebar" className="sidebar" hidden={sidebarCollapsed}><a className="brand" href="#" onClick={event => { event.preventDefault(); setQuery(''); }} aria-label="MultiChrome 首页"><span className="brand-icon"><Layers3 size={25} strokeWidth={1.65} /></span><span>MultiChrome<small>网站空间 · 账号空间</small></span></a>
+    {!sidebarCollapsed && <button type="button" className="sidebar-backdrop" aria-label="关闭左侧菜单" onClick={() => setSidebarCollapsed(true)} />}
+    <aside id="main-sidebar" className="sidebar" aria-label="主菜单" hidden={sidebarCollapsed}><a className="brand" href="#" onClick={event => { event.preventDefault(); setQuery(''); }} aria-label="MultiChrome 首页"><span className="brand-icon"><Layers3 size={25} strokeWidth={1.65} /></span><span>MultiChrome<small>网站空间 · 账号空间</small></span></a><button type="button" className="mobile-sidebar-close" aria-label="关闭左侧菜单" onClick={() => setSidebarCollapsed(true)}><X size={18} /><span>关闭菜单</span></button>
       <div className="view-switch" role="group" aria-label="空间类型"><button className={view === 'sites' ? 'active' : ''} onClick={() => { setView('sites'); setQuery(''); }}><Globe2 size={15} />网站空间</button><button className={view === 'spaces' ? 'active' : ''} onClick={() => { setView('spaces'); setQuery(''); }}><Layers3 size={15} />账号空间</button></div>
       <div className="search"><Search size={15} /><input ref={searchRef} aria-label="搜索网站空间、账号空间或账号" placeholder={view === 'sites' ? '搜索网站空间或账号' : '搜索名称、网址或标签'} value={query} onChange={event => setQuery(event.target.value)} /><kbd>Ctrl K</kbd>{query && <button aria-label="清空搜索" onClick={() => setQuery('')}><X size={13} /></button>}</div>
       <div className="sidebar-label"><span>{view === 'sites' ? '我的网站空间' : '我的账号空间'}</span><span>{view === 'sites' ? data?.sites.length || 0 : visibleSpaces.length}</span></div>
       <nav className="sidebar-list" aria-label={view === 'sites' ? '网站空间列表' : '账号空间列表'}>{view === 'sites' ? visibleSites.map(item => <button key={item.id} className={`nav-item ${site?.id === item.id ? 'selected' : ''}`} onClick={() => chooseSite(item)}><SiteMark site={item} /><span><strong>{item.name}</strong><small>{siteHostname(item.url)}</small></span><span className="nav-count">{data?.accounts.filter(a => a.siteId === item.id).length || 0}</span></button>) : visibleSpaces.map(item => { const r = snapshot?.runtime.find(r => r.spaceId === item.id); return <button key={item.id} className={`nav-item ${space?.id === item.id ? 'selected' : ''}`} onClick={() => { chooseSpace(item.id); setQuery(''); }}><span className="nav-space-icon"><Layers3 size={17} /></span><span><strong>{item.name}</strong><small>{data?.accounts.filter(a => a.spaceId === item.id).length || 0} 个网站 · {data?.shortcuts.filter(s => s.spaceId === item.id).length || 0} 个网址</small></span><i className={`nav-dot ${r?.state === 'running' ? 'running' : ''}`} /></button>; })}{query && !(view === 'sites' ? visibleSites.length : visibleSpaces.length) && <div className="no-search">没有匹配结果<br /><button className="text-button" onClick={() => setQuery('')}>清空搜索</button></div>}{view === 'spaces' && !query && !data?.spaces.length && <div className="sidebar-empty"><Layers3 size={24} /><span>还没有账号空间</span><small>从第一个账号空间开始</small></div>}</nav>
-      <button className="sidebar-add" disabled={!!busy || !data} onClick={() => view === 'sites' ? show('site') : createSpace()}><Plus size={16} />{view === 'sites' ? '添加网站空间' : '创建账号空间'}</button>
-      <div className="sidebar-bottom"><div className="isolation-note"><ShieldCheck size={19} /><div><strong>每个账号空间，独立身份</strong><small>同账号共享 · 跨账号隔离</small></div></div><button className="settings-link" onClick={() => show('settings')}><Settings2 size={16} />应用设置<ChevronRight size={15} /></button></div>
+      <button className="sidebar-add" disabled={!!busy || !data} onClick={() => { setSidebarCollapsed(true); view === 'sites' ? show('site') : createSpace(); }}><Plus size={16} />{view === 'sites' ? '添加网站空间' : '创建账号空间'}</button>
+      <div className="sidebar-bottom"><div className="isolation-note"><ShieldCheck size={19} /><div><strong>每个账号空间，独立身份</strong><small>同账号共享 · 跨账号隔离</small></div></div><button className="settings-link" onClick={() => { setSidebarCollapsed(true); show('settings'); }}><Settings2 size={16} />应用设置<ChevronRight size={15} /></button></div>
     </aside>
     <div className="workspace"><header className="topbar"><div className="topbar-navigation"><button type="button" className="icon-button" title={sidebarCollapsed ? '展开左侧菜单' : '收起左侧菜单'} aria-label={sidebarCollapsed ? '展开左侧菜单' : '收起左侧菜单'} aria-expanded={!sidebarCollapsed} aria-controls="main-sidebar" onClick={() => setSidebarCollapsed(current => !current)}>{sidebarCollapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}</button><div className="breadcrumb"><span>工作台</span><ChevronRight size={13} /><strong>{view === 'sites' ? '网站空间' : '账号空间'}</strong></div></div><div className="topbar-stats"><span><i className="live-dot" />{runningCount} 个运行中</span><span className="stat-divider" /><span>{data?.spaces.length || 0} 个账号空间</span><button className="button small primary" disabled={!!busy || !data} onClick={createSpace}><Plus size={15} />创建账号空间</button></div></header>
       <main className="main-content">

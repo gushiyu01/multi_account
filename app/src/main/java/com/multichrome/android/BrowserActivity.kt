@@ -154,6 +154,9 @@ class BrowserActivity : ComponentActivity() {
             setPadding(dp(6), dp(6), dp(6), dp(5))
             setBackgroundColor(Color.rgb(247, 248, 246))
         }
+        toolbar.addView(actionButton("管理") { finish() }.apply {
+            contentDescription = "返回 MultiChrome 管理界面"
+        })
         toolbar.addView(actionButton("‹") { currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() } })
         toolbar.addView(actionButton("›") { currentTab()?.webView?.let { if (it.canGoForward()) it.goForward() } })
         toolbar.addView(actionButton("↻") { currentTab()?.webView?.reload() })

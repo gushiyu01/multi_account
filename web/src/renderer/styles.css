@@ -16,6 +16,7 @@ a { color: inherit; }
 ::-webkit-scrollbar-track { background: transparent; }
 .app-shell { height: 100vh; min-height: 640px; display: flex; }
 .sidebar { width: 242px; flex-shrink: 0; background: #fcfdfa; border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 31px 18px 16px; }
+.sidebar-backdrop, .mobile-sidebar-close { display: none; }
 .brand { display: flex; gap: 10px; align-items: center; text-decoration: none; margin: 0 9px 29px; letter-spacing: -.7px; font-family: 'Segoe UI Variable Display', 'Microsoft YaHei UI', sans-serif; font-size: 21px; font-weight: 650; }
 .brand-icon { width: 38px; height: 40px; background: var(--green); color: #fff; border-radius: 12px; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 7px #245b4714; }
 .brand small { font-size: 10px; font-weight: 400; letter-spacing: .6px; color: #7e8c80; display: block; margin-top: 3px; }
@@ -374,10 +375,13 @@ input[type='checkbox'], input[type='radio'] { accent-color: #416d36; width: 13px
 /* Android handset layout */
 @media (max-width: 760px) {
   html, body, #root { min-width: 320px; min-height: 100%; }
-  .app-shell { min-width: 0; height: 100dvh; overflow: hidden; }
-  .sidebar { position: fixed; z-index: 120; inset: 0 auto 0 0; width: min(84vw, 320px); max-height: 100dvh; box-shadow: 14px 0 34px #1d302225; padding-top: max(18px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .app-shell { min-width: 0; height: 100dvh; min-height: 0; overflow: hidden; }
+  .sidebar { position: fixed; z-index: 120; inset: 0 auto 0 0; width: min(82vw, 300px); height: 100dvh; max-height: 100dvh; overflow-y: auto; box-shadow: 14px 0 34px #1d302225; padding-top: max(18px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   .sidebar[hidden] { display: none; }
-  .workspace { width: 100%; min-width: 0; height: 100dvh; }
+  .sidebar-backdrop { display: block; position: fixed; z-index: 119; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: #14231d73; touch-action: manipulation; }
+  .mobile-sidebar-close { position: absolute; display: inline-flex; align-items: center; justify-content: center; gap: 6px; top: max(12px, env(safe-area-inset-top)); right: 12px; min-height: 42px; padding: 0 10px; border: 1px solid #e1e9dc; border-radius: 8px; background: #fff; color: #61745c; font-size: 12px; }
+  .sidebar .brand { margin-right: 86px; }
+  .workspace { width: 100%; min-width: 0; height: 100dvh; min-height: 0; }
   .topbar { min-height: 58px; height: auto; align-items: center; flex-wrap: wrap; gap: 9px; padding: max(8px, env(safe-area-inset-top)) 12px 9px; }
   .topbar-navigation { flex: 1 1 auto; gap: 8px; }
   .breadcrumb { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

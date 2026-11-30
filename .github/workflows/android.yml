@@ -45,3 +45,67 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+  signed-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.6.0'
+          cache-provider: basic
+      - uses: android-actions/setup-android@v4
+      - name: Install stable Android 36 platform
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Install web dependencies
+        run: npm ci --prefix web
+      - name: Test and build management UI
+        run: |
+          npm test --prefix web
+          npm run build --prefix web
+      - name: Run Android unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Prepare release signing key
+        run: |
+          set -euo pipefail
+          test -n "$RELEASE_KEYSTORE_BASE64"
+          test -n "$MULTICHROME_RELEASE_STORE_PASSWORD"
+          test -n "$MULTICHROME_RELEASE_KEY_ALIAS"
+          test -n "$MULTICHROME_RELEASE_KEY_PASSWORD"
+          keystore="$RUNNER_TEMP/multichrome-release.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          printf 'MULTICHROME_RELEASE_KEYSTORE=%s\n' "$keystore" >> "$GITHUB_ENV"
+        env:
+          MULTICHROME_RELEASE_STORE_PASSWORD: ${{ secrets.MULTICHROME_RELEASE_STORE_PASSWORD }}
+          MULTICHROME_RELEASE_KEY_ALIAS: ${{ secrets.MULTICHROME_RELEASE_KEY_ALIAS }}
+          MULTICHROME_RELEASE_KEY_PASSWORD: ${{ secrets.MULTICHROME_RELEASE_KEY_PASSWORD }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.MULTICHROME_RELEASE_KEYSTORE_B64 }}
+      - name: Assemble signed release APK
+        env:
+          MULTICHROME_RELEASE_STORE_PASSWORD: ${{ secrets.MULTICHROME_RELEASE_STORE_PASSWORD }}
+          MULTICHROME_RELEASE_KEY_ALIAS: ${{ secrets.MULTICHROME_RELEASE_KEY_ALIAS }}
+          MULTICHROME_RELEASE_KEY_PASSWORD: ${{ secrets.MULTICHROME_RELEASE_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Verify release APK signature
+        run: $ANDROID_HOME/build-tools/36.0.0/apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="$RUNNER_TEMP/MultiChrome-Android-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" \
+            --title "MultiChrome Android ${GITHUB_REF_NAME}" \
+            --notes "Signed Android APK. This release supports in-place updates from the first stable-signed release onward. The initial migration from the CI debug APK requires uninstalling the debug app once because its CI signing key was not retained."

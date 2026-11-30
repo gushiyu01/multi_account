@@ -10,7 +10,7 @@ The GitHub authorization page stays in the same profile so it can use the existi
 
 ## Build
 
-GitHub Actions builds a debug APK and uploads it as a workflow artifact on pushes, pull requests, or manual runs. The repository also builds the React assets before Gradle assembly. A local build requires Node.js 24, JDK 17, Gradle 9.6.0, Android SDK API 36, and Android build tools. Use the workflow artifact for device acceptance until a signing configuration is intentionally added.
+GitHub Actions builds a debug APK and uploads it as a workflow artifact on pushes, pull requests, or manual runs. Pushing a `v*` tag also builds, verifies, and publishes a signed release APK using the repository's encrypted Actions signing secrets. The signing keystore must be backed up securely and reused for every future release so Android can install updates in place. The first stable-signed release requires a one-time uninstall when migrating from the earlier CI debug APK; that debug signing key was not retained. The repository builds the React assets before Gradle assembly. A local build requires Node.js 24, JDK 17, Gradle 9.6.0, Android SDK API 36, and Android build tools.
 
 ## Configuration transfer
 
