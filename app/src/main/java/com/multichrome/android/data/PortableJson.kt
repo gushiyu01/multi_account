@@ -59,26 +59,26 @@ object PortableJson {
     }
 
     private fun validateArray(element: JsonElement?, label: String, validateItem: (JsonElement) -> Unit) {
-        require(element != null && element.isJsonArray) { "$label必须是数组" }
+        require(element != null && element.isJsonArray) { "${label}必须是数组" }
         element.asJsonArray.forEach(validateItem)
     }
 
     private fun objectValue(element: JsonElement?, label: String): JsonObject {
-        require(element != null && element.isJsonObject) { "$label必须是对象" }
+        require(element != null && element.isJsonObject) { "${label}必须是对象" }
         return element.asJsonObject
     }
 
     private fun exactKeys(value: JsonObject, allowed: Set<String>, label: String, optional: Set<String> = emptySet()) {
-        require(value.keySet().all(allowed::contains) && (allowed - optional).all(value::has)) { "$label字段缺失或包含不支持的字段" }
+        require(value.keySet().all(allowed::contains) && (allowed - optional).all(value::has)) { "${label}字段缺失或包含不支持的字段" }
     }
 
     private fun stringField(value: JsonObject, key: String, label: String) {
         val field = value.get(key)
-        require(field != null && field.isJsonPrimitive && field.asJsonPrimitive.isString) { "$label必须是文本" }
+        require(field != null && field.isJsonPrimitive && field.asJsonPrimitive.isString) { "${label}必须是文本" }
     }
 
     private fun integerField(value: JsonObject, key: String, label: String) {
         val field = value.get(key)
-        require(field != null && field.isJsonPrimitive && field.asJsonPrimitive.isNumber && field.asInt.toDouble() == field.asDouble) { "$label必须是整数" }
+        require(field != null && field.isJsonPrimitive && field.asJsonPrimitive.isNumber && field.asInt.toDouble() == field.asDouble) { "${label}必须是整数" }
     }
 }

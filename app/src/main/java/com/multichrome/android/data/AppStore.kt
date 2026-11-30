@@ -147,13 +147,13 @@ class AppStore(context: Context) {
     fun addAccount(input: JsonObject): AppData = mutate { current ->
         requireKeys(input, "siteId", "spaceId", "spaceName", "label", "tags")
         require(!(input.has("spaceId") && input.has("spaceName"))) { "请在已有账号空间和新账号空间中选择一种" }
-        val siteId = InputValidation.id(InputValidation.string(input, "siteId"), "网站空间 ID")
+        val siteId = InputValidation.id(InputValidation.string(input, "siteId") ?: "", "网站空间 ID")
         val site = current.sites.firstOrNull { it.id == siteId } ?: error("网站空间不存在")
         val label = InputValidation.text(InputValidation.string(input, "label"), "账号名称", 120)
         val requestedSpaceId = if (input.has("spaceId")) InputValidation.id(InputValidation.string(input, "spaceId") ?: "", "账号空间 ID") else null
         val space = if (requestedSpaceId != null) current.spaces.firstOrNull { it.id == requestedSpaceId } ?: error("账号空间不存在")
             else Space(InputValidation.newId(),
-                InputValidation.text(InputValidation.string(input, "spaceName", label), "账号空间名称", 120), "",
+                InputValidation.text(InputValidation.string(input, "spaceName", label) ?: label, "账号空间名称", 120), "",
                 inputTags(input, "tags"), "maximum", Instant.now().toString().toMillisIso())
         require(current.accounts.none { it.siteId == siteId && it.spaceId == space.id }) { "此网站空间已经关联到该账号空间" }
         val accounts = current.accounts + AccountEntry(InputValidation.newId(), site.id, space.id, label)
@@ -296,7 +296,7 @@ class AppStore(context: Context) {
 
     private fun parseShortcut(input: JsonObject, includeSpaceId: Boolean = true): Shortcut {
         if (includeSpaceId) requireKeys(input, "spaceId", "siteId", "title", "url") else requireKeys(input, "siteId", "title", "url")
-        val spaceId = if (includeSpaceId) InputValidation.id(InputValidation.string(input, "spaceId"), "账号空间 ID") else ""
+        val spaceId = if (includeSpaceId) InputValidation.id(InputValidation.string(input, "spaceId") ?: "", "账号空间 ID") else ""
         val siteId = if (input.has("siteId")) InputValidation.id(InputValidation.string(input, "siteId") ?: "", "网站空间 ID") else null
         return Shortcut(spaceId = spaceId, siteId = siteId,
             title = InputValidation.text(InputValidation.string(input, "title"), "快捷方式名称", 160),

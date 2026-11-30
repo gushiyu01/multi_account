@@ -11,16 +11,16 @@ object InputValidation {
     private val idPattern = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89a-fA-F][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
 
     fun id(value: String, label: String = "ID"): String {
-        require(idPattern.matches(value)) { "$label必须是有效的 UUID" }
+        require(idPattern.matches(value)) { "${label}必须是有效的 UUID" }
         return value.lowercase()
     }
 
     fun newId(): String = UUID.randomUUID().toString()
 
     fun text(value: String?, label: String, maximum: Int, allowEmpty: Boolean = false): String {
-        val normalized = value?.trim() ?: throw IllegalArgumentException("$label必须是文本")
+        val normalized = value?.trim() ?: throw IllegalArgumentException("${label}必须是文本")
         require((allowEmpty || normalized.isNotEmpty()) && normalized.length <= maximum && normalized.none { it == '\u0000' || it == '\u000b' || it == '\u000c' || it == '\u007f' }) {
-            "$label不能为空且长度不能超过 $maximum 个字符"
+            "${label}不能为空且长度不能超过 ${maximum} 个字符"
         }
         return normalized
     }
@@ -51,22 +51,22 @@ object InputValidation {
     }
 
     fun tags(elements: JsonElement?, label: String = "标签"): List<String> {
-        require(elements != null && !elements.isJsonNull && elements.isJsonArray && elements.asJsonArray.size() <= 20) { "$label必须是最多 20 项的数组" }
+        require(elements != null && !elements.isJsonNull && elements.isJsonArray && elements.asJsonArray.size() <= 20) { "${label}必须是最多 20 项的数组" }
         return elements.asJsonArray.map {
-            require(it.isJsonPrimitive && it.asJsonPrimitive.isString) { "$label必须是文本" }
+            require(it.isJsonPrimitive && it.asJsonPrimitive.isString) { "${label}必须是文本" }
             text(it.asString, label, 30, true)
         }.filter(String::isNotEmpty).distinct()
     }
 
     fun objectArg(element: JsonElement?, label: String): JsonObject {
-        require(element != null && element.isJsonObject) { "$label必须是对象" }
+        require(element != null && element.isJsonObject) { "${label}必须是对象" }
         return element.asJsonObject
     }
 
     fun string(obj: JsonObject, key: String, fallback: String? = null): String? {
         val value = obj.get(key)
         if (value == null) return fallback
-        require(!value.isJsonNull && value.isJsonPrimitive && value.asJsonPrimitive.isString) { "$key必须是文本" }
+        require(!value.isJsonNull && value.isJsonPrimitive && value.asJsonPrimitive.isString) { "${key}必须是文本" }
         return value.asString
     }
 

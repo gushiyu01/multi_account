@@ -276,7 +276,7 @@ class MainActivity : ComponentActivity() {
         val pending = pendingImports[token] ?: throw IllegalStateException("导入预览已失效，请重新选择配置文件。")
         require(System.currentTimeMillis() <= pending.expiresAt) { pendingImports.remove(token); "导入预览已过期，请重新选择配置文件。" }
         require(configurationHash() == pending.baseHash) { pendingImports.remove(token); "本机配置在预览后发生变化，请重新预览。" }
-        require(args.size >= 3 && args[2].isJsonObject) { "合并后的配置无效" }
+        require(args.size() >= 3 && args[2].isJsonObject) { "合并后的配置无效" }
         val merged = PortableJson.parsePortable(args[2])
         val validated = store.validatePortable(merged)
         verifyImportMerge(store.getData(), validated, mode)

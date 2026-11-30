@@ -158,7 +158,7 @@ class BrowserActivity : ComponentActivity() {
         toolbar.addView(actionButton("›") { currentTab()?.webView?.let { if (it.canGoForward()) it.goForward() } })
         toolbar.addView(actionButton("↻") { currentTab()?.webView?.reload() })
         address = EditText(this).apply {
-            singleLine = true
+            setSingleLine(true)
             textSize = 14f
             hint = "https://example.com"
             imeOptions = EditorInfo.IME_ACTION_GO
@@ -172,7 +172,7 @@ class BrowserActivity : ComponentActivity() {
         }
         toolbar.addView(address, LinearLayout.LayoutParams(0, dp(42), 1f))
         toolbar.addView(actionButton("转到") { navigateFromAddress() })
-        toolbar.addView(actionButton("＋") { addTab(null, activate = true) })
+        toolbar.addView(actionButton("＋") { addTab(null, makeActive = true) })
         root.addView(toolbar)
 
         val tabScroll = HorizontalScrollView(this).apply {
@@ -260,7 +260,7 @@ class BrowserActivity : ComponentActivity() {
             }
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
                 if (!isUserGesture || isFinishing) return false
-                val popup = addTab(null, activate = true)
+                val popup = addTab(null, makeActive = true)
                 val transport = resultMsg.obj as? WebView.WebViewTransport ?: run {
                     removeTab(popup)
                     return false
@@ -476,6 +476,7 @@ class BrowserActivity : ComponentActivity() {
             context.getSharedPreferences(TAB_PREFERENCES, MODE_PRIVATE).edit()
                 .remove(BrowserProfiles.name(spaceId)).apply()
         }
+        const val ACTION_BROWSER = "com.multichrome.android.BROWSER"
         const val EXTRA_SPACE_ID = "spaceId"
         const val EXTRA_URL = "url"
         const val EXTRA_COMMAND = "command"
