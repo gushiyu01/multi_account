@@ -227,11 +227,16 @@ class MainActivity : ComponentActivity() {
         val password = stringArg(args, 0)
         TransferCodec.validatePassword(password)
         pendingPicker = PendingPicker(callId, password, isExport)
-        if (isExport) {
-            val defaultName = "MultiChrome-${java.time.LocalDate.now()}.multichrome"
-            createDocument.launch(defaultName)
-        } else {
-            openDocument.launch(arrayOf("*/*"))
+        try {
+            if (isExport) {
+                val defaultName = "MultiChrome-${java.time.LocalDate.now()}.multichrome"
+                createDocument.launch(defaultName)
+            } else {
+                openDocument.launch(arrayOf("*/*"))
+            }
+        } catch (error: Exception) {
+            pendingPicker = null
+            throw error
         }
     }
 
@@ -241,6 +246,10 @@ class MainActivity : ComponentActivity() {
         if (uri == null) {
             complete(pending.callId, if (pending.isExport) mapOf("canceled" to true) else null)
             return
+        }
+        if (::adminWebView.isInitialized && !isFinishing && !isDestroyed) {
+            val callId = org.json.JSONObject.quote(pending.callId)
+            adminWebView.evaluateJavascript("window.__multiChromeProcessingStarted?.($callId);", null)
         }
         ioExecutor.execute {
             try {

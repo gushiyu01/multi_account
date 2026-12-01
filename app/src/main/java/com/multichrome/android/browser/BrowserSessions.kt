@@ -30,9 +30,9 @@ object BrowserSessions {
     }
 
     @Synchronized
-    fun closeSpace(context: Context, spaceId: String, preserveTabs: Boolean = true) {
+    fun closeSpace(context: Context, spaceId: String, preserveTabs: Boolean = false) {
         clean()
-        activities[spaceId]?.mapNotNull { it.get() }?.toList()?.forEach(BrowserActivity::closeImmediately)
+        activities[spaceId]?.mapNotNull { it.get() }?.toList()?.forEach { it.closeImmediately(preserveTabs) }
         activities.remove(spaceId)
         val taskData = Uri.parse("multichrome://space/${Uri.encode(spaceId)}")
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager

@@ -11,6 +11,7 @@ permissions:
 jobs:
   debug-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -37,8 +38,65 @@ jobs:
         run: npm run build --prefix web
       - name: Run Android unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
-      - name: Assemble debug APK
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Assemble debug and instrumentation APKs
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run Android 16 browser regressions
+        uses: reactivecircus/android-emulator-runner@0a638108440efd5c7f980e6ba145dbcdd8f32009 # v2.37.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-linux-hw-accel: false
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: |
+            adb shell settings put secure show_ime_with_hard_keyboard 1
+            adb shell dumpsys webviewupdate
+            gradle --no-daemon :app:connectedDebugAndroidTest
+      - name: Check and summarize device test results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(Path('app/build/outputs/androidTest-results/connected').rglob('TEST-*.xml'))
+          cases = [case for report in reports for case in ET.parse(report).getroot().iter('testcase')]
+          failed = [case for case in cases if case.find('failure') is not None or case.find('error') is not None]
+          skipped = [case for case in cases if case.find('skipped') is not None]
+          lines = ['## Android 16 device tests', '',
+                   f'Total: {len(cases)}; passed: {len(cases) - len(failed) - len(skipped)}; failed: {len(failed)}; skipped: {len(skipped)}.', '']
+          for case in cases:
+              status = 'FAIL' if case in failed else 'SKIP' if case in skipped else 'PASS'
+              lines.append(f"- {status}: {case.get('classname')}.{case.get('name')}")
+          if not cases:
+              lines.append('No device test results were produced; browser regressions were not verified.')
+          summary = '\n'.join(lines) + '\n'
+          print(summary)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as output:
+              output.write(summary)
+          if not cases or failed or skipped:
+              raise SystemExit('Every device regression must run and pass before release.')
+          PY
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: multichrome-android-test-reports
+          path: |
+            app/build/reports/tests/
+            app/build/test-results/
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         with:
           name: multichrome-android-debug
@@ -47,8 +105,10 @@ jobs:
           retention-days: 14
 
   signed-release:
+    needs: debug-apk
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -99,7 +159,17 @@ jobs:
           MULTICHROME_RELEASE_KEY_PASSWORD: ${{ secrets.MULTICHROME_RELEASE_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleRelease
       - name: Verify release APK signature
-        run: $ANDROID_HOME/build-tools/36.0.0/apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk > "$RUNNER_TEMP/apk-signature.txt"
+          cat "$RUNNER_TEMP/apk-signature.txt"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          signature = Path(os.environ['RUNNER_TEMP'], 'apk-signature.txt').read_text()
+          expected = 'e833072e354703795fbe3453e55aa76edc512981609131357757fd0e4244649a'
+          if f'Signer #1 certificate SHA-256 digest: {expected}' not in signature:
+              raise SystemExit('APK signer differs from the permanent upgrade certificate.')
+          PY
       - name: Publish APK to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -108,4 +178,4 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           gh release create "$GITHUB_REF_NAME" "$apk" \
             --title "MultiChrome Android ${GITHUB_REF_NAME}" \
-            --notes "Signed Android APK. Opens web pages immersive fullscreen with draggable browser controls and tab switching inside the floating panel. Swipe from a screen edge to temporarily reveal Android system bars. Uses the stable signing key so it can update earlier signed releases in place."
+            --notes "Signed Android APK. Fixes Android 16 back navigation, fullscreen keyboard and floating-panel layout, browser session restoration, tab lifecycle, external intent validation, and configuration import compatibility. Release is gated by Web tests, Android unit tests, and Android 16 emulator regressions. Uses the existing stable signing key for in-place upgrades with app data retained."

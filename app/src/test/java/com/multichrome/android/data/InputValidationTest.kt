@@ -14,6 +14,19 @@ class InputValidationTest {
     }
 
     @Test
+    fun preservesUnicodeHostPortsAndRawPathComponents() {
+        assertEquals("https://xn--fsqu00a.xn--0zwm56d:8443/account?q=%E4%B8%AD#section", InputValidation.url("https://例子.测试:8443/account?q=%E4%B8%AD#section"))
+        assertEquals("https://xn--fsqu00a.xn--0zwm56d:443/目录", InputValidation.url("例子.测试:443/目录"))
+        assertEquals("http://[::1]:8080/account", InputValidation.url("http://[::1]:8080/account"))
+    }
+
+    @Test
+    fun rejectsCredentialsAndInvalidPortsWithUnicodeHosts() {
+        listOf("https://user:password@例子.测试:8443/account", "https://user@例子.测试", "https://例子.测试:65536/account", "https://例子.测试:abc/account")
+            .forEach { value -> assertThrows(IllegalArgumentException::class.java) { InputValidation.url(value) } }
+    }
+
+    @Test
     fun rejectsExecutableAndCredentialBearingUrls() {
         listOf("javascript:alert(1)", "file:///data/local/tmp", "https://user:password@example.com", "ftp://example.com", "https://example.com\\\\path")
             .forEach { value -> assertThrows(IllegalArgumentException::class.java) { InputValidation.url(value) } }

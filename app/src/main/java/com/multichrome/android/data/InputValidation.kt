@@ -37,14 +37,20 @@ object InputValidation {
             else "https://$input"
         val parsed = try { URI(normalized) } catch (_: Exception) { throw IllegalArgumentException("请输入有效的 HTTP 或 HTTPS 网址") }
         val scheme = parsed.scheme?.lowercase()
-        val rawHost = parsed.host?.removePrefix("[")?.removeSuffix("]") ?: try { URL(normalized).host } catch (_: Exception) { "" }
-        require((scheme == "http" || scheme == "https") && rawHost.isNotBlank() && parsed.rawUserInfo == null) {
+        require(scheme == "http" || scheme == "https") {
+            "只支持不含用户名和密码的 HTTP 或 HTTPS 网址"
+        }
+        // URI treats Unicode authorities as registry-based and leaves host, port and
+        // userInfo unset. Read all three from the same URL parse so no part is lost.
+        val authority = try { URL(normalized) } catch (_: Exception) { throw IllegalArgumentException("请输入有效的 HTTP 或 HTTPS 网址") }
+        val rawHost = authority.host.removePrefix("[").removeSuffix("]")
+        require(rawHost.isNotBlank() && authority.userInfo == null) {
             "只支持不含用户名和密码的 HTTP 或 HTTPS 网址"
         }
         val host = if (rawHost.contains(':')) "[$rawHost]" else IDN.toASCII(rawHost).lowercase()
         val path = parsed.rawPath?.ifEmpty { "/" } ?: "/"
-        require(parsed.port == -1 || parsed.port in 0..65535) { "网址端口无效" }
-        val port = parsed.port.takeIf { it >= 0 }?.let { ":$it" } ?: ""
+        require(authority.port == -1 || authority.port in 0..65535) { "网址端口无效" }
+        val port = authority.port.takeIf { it >= 0 }?.let { ":$it" } ?: ""
         val result = "$scheme://$host$port$path${parsed.rawQuery?.let { "?$it" } ?: ""}${parsed.rawFragment?.let { "#$it" } ?: ""}"
         require(result.length <= 4096) { "网址长度不能超过 4096 个字符" }
         return result

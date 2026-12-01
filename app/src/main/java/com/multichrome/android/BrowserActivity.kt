@@ -14,7 +14,6 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
-import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -31,21 +30,25 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
+import androidx.core.view.ViewCompat
+import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.webkit.WebViewCompat
 import com.multichrome.android.browser.BrowserProfiles
 import com.multichrome.android.browser.BrowserSessions
+import com.multichrome.android.browser.ExternalNavigation
 import com.multichrome.android.data.InputValidation
 
 class BrowserActivity : ComponentActivity() {
-    private data class Tab(val id: Int, val webView: WebView, var title: String, var savedUrl: String? = null)
+    private data class Tab(val id: Int, val webView: WebView, var title: String, var savedUrl: String? = null, var resumed: Boolean = true)
 
     private lateinit var spaceId: String
     private lateinit var profileName: String
@@ -57,6 +60,7 @@ class BrowserActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var controlsOverlay: FrameLayout
     private lateinit var controlsPanel: LinearLayout
+    private lateinit var controlsViewport: ScrollView
     private lateinit var controlsFab: TextView
     private lateinit var picker: ActivityResultLauncher<Intent>
     private val tabs = mutableListOf<Tab>()
@@ -66,6 +70,11 @@ class BrowserActivity : ComponentActivity() {
     private var tabsDestroyed = false
     private var restoringTabs = false
     private var controlsExpanded = false
+    private var browserResumed = false
+    private var sessionReady = false
+    private var closingBrowser = false
+    private var fabPlaced = false
+    private var safeInsets = Insets.NONE
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,9 +106,23 @@ class BrowserActivity : ComponentActivity() {
             }
         }
         buildBrowserUi()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    ViewCompat.getRootWindowInsets(browserStage)?.isVisible(WindowInsetsCompat.Type.ime()) == true ->
+                        WindowInsetsControllerCompat(window, browserStage).hide(WindowInsetsCompat.Type.ime())
+                    controlsExpanded -> collapseFloatingControls()
+                    currentTab()?.webView?.canGoBack() == true -> currentTab()?.webView?.goBack()
+                    else -> closeBrowserAndReturn()
+                }
+            }
+        })
         BrowserSessions.register(this, spaceId)
         try {
-            restoreSession(intent)
+            restoreSession(intent, savedInstanceState)
+            sessionReady = true
+            consumeOpenCommand()
+            persistTabs()
         } catch (error: Exception) {
             BrowserSessions.unregister(this, spaceId)
             Toast.makeText(this, error.message ?: BrowserProfiles.UNSUPPORTED_MESSAGE, Toast.LENGTH_LONG).show()
@@ -109,21 +132,27 @@ class BrowserActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
         val requestedSpace = intent.getStringExtra(EXTRA_SPACE_ID)
-        if (requestedSpace != spaceId) return
+        if (requestedSpace != spaceId || closingBrowser || tabsDestroyed) return
+        setIntent(intent)
         val url = intent.getStringExtra(EXTRA_URL)
-        when (intent.getStringExtra(EXTRA_COMMAND)) {
-            COMMAND_OPEN_TAB -> if (!url.isNullOrBlank()) addTab(url, makeActive = true)
-            COMMAND_OPEN_SPACE -> if (tabs.isEmpty()) restoreSession(intent)
+        try {
+            when (intent.getStringExtra(EXTRA_COMMAND)) {
+                COMMAND_OPEN_TAB -> if (!url.isNullOrBlank()) addTab(url, makeActive = true)
+                COMMAND_OPEN_SPACE -> if (tabs.isEmpty()) restoreSession(intent, null)
+            }
+        } catch (error: Exception) {
+            Toast.makeText(this, error.message ?: "无法打开网页", Toast.LENGTH_LONG).show()
+        } finally {
+            consumeOpenCommand()
         }
     }
 
     override fun onResume() {
         super.onResume()
+        browserResumed = true
         enterFullscreen()
-        currentTab()?.webView?.onResume()
-        currentTab()?.webView?.resumeTimers()
+        syncTabLifecycles()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -132,18 +161,23 @@ class BrowserActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        currentTab()?.webView?.onPause()
+        browserResumed = false
+        syncTabLifecycles()
+        persistTabs()
         super.onPause()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        val web = currentTab()?.webView
-        if (web?.canGoBack() == true) web.goBack() else closeBrowserAndReturn()
+    override fun onSaveInstanceState(outState: Bundle) {
+        persistTabs()
+        outState.putInt(STATE_ACTIVE_TAB, tabs.indexOfFirst { it.id == activeTabId })
+        super.onSaveInstanceState(outState)
     }
 
-    fun closeImmediately() {
-        persistTabs()
+    fun closeImmediately(preserveTabs: Boolean = false) {
+        if (closingBrowser) return
+        if (preserveTabs) persistTabs()
+        else if (::profileName.isInitialized) clearSavedTabs(this, spaceId)
+        closingBrowser = true
         controlsExpanded = false
         destroyTabs()
         finish()
@@ -152,7 +186,7 @@ class BrowserActivity : ComponentActivity() {
     override fun onDestroy() {
         persistTabs()
         destroyTabs()
-        BrowserSessions.unregister(this, spaceId)
+        if (::spaceId.isInitialized) BrowserSessions.unregister(this, spaceId)
         super.onDestroy()
     }
 
@@ -181,10 +215,24 @@ class BrowserActivity : ComponentActivity() {
             setTextColor(Color.rgb(104, 122, 91))
             setPadding(dp(12), dp(8), dp(12), dp(8))
             text = "应用内浏览器 · 该空间的标签共享登录状态"
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
         buildFloatingControls()
         root.addView(browserStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(browserStage) { _, insets ->
+            safeInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            val keyboardBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            val pageParams = pageHost.layoutParams as FrameLayout.LayoutParams
+            if (pageParams.bottomMargin != keyboardBottom) {
+                pageParams.bottomMargin = keyboardBottom
+                pageHost.layoutParams = pageParams
+            }
+            positionControlsPanel()
+            insets
+        }
+        ViewCompat.requestApplyInsets(browserStage)
         enterFullscreen()
     }
 
@@ -211,7 +259,14 @@ class BrowserActivity : ComponentActivity() {
                 setStroke(dp(1), Color.rgb(226, 233, 222))
             }
             elevation = dp(12).toFloat()
+        }
+        controlsViewport = ScrollView(this).apply {
+            contentDescription = "浏览器工具面板"
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            elevation = dp(12).toFloat()
             visibility = View.GONE
+            addView(controlsPanel, ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         address = EditText(this).apply {
@@ -256,8 +311,7 @@ class BrowserActivity : ComponentActivity() {
         controlsPanel.addView(tabScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(6) })
         controlsPanel.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
 
-        val panelWidth = minOf(dp(348), resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(260))
-        controlsOverlay.addView(controlsPanel, FrameLayout.LayoutParams(panelWidth, ViewGroup.LayoutParams.WRAP_CONTENT))
+        controlsOverlay.addView(controlsViewport, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         controlsFab = TextView(this).apply {
             text = "☰"
@@ -274,27 +328,12 @@ class BrowserActivity : ComponentActivity() {
             isFocusable = true
             setOnClickListener { if (controlsExpanded) collapseFloatingControls() else expandFloatingControls() }
         }
-        val fabParams = FrameLayout.LayoutParams(dp(58), dp(58), Gravity.BOTTOM or Gravity.END).apply {
-            rightMargin = dp(16)
-            bottomMargin = dp(18)
-        }
+        val fabParams = FrameLayout.LayoutParams(dp(58), dp(58))
         controlsOverlay.addView(controlsFab, fabParams)
         controlsOverlay.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            controlsFab.post {
-                if (controlsOverlay.width == 0 || controlsOverlay.height == 0) return@post
-                val maxX = (controlsOverlay.width - controlsFab.width - dp(8)).coerceAtLeast(dp(8))
-                val maxY = (controlsOverlay.height - controlsFab.height - dp(8)).coerceAtLeast(dp(8))
-                controlsFab.x = controlsFab.x.coerceIn(dp(8).toFloat(), maxX.toFloat())
-                controlsFab.y = controlsFab.y.coerceIn(dp(8).toFloat(), maxY.toFloat())
-                if (controlsExpanded) positionControlsPanel()
-            }
+            positionControlsPanel()
         }
-        controlsOverlay.post {
-            val initialLeft = (controlsOverlay.width - controlsFab.width - dp(16)).coerceAtLeast(dp(8))
-            val initialTop = (controlsOverlay.height - controlsFab.height - dp(18)).coerceAtLeast(dp(8))
-            controlsFab.x = initialLeft.toFloat()
-            controlsFab.y = initialTop.toFloat()
-        }
+        controlsPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionControlsPanel() }
         installDragBehavior()
         browserStage.addView(controlsOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
@@ -338,9 +377,9 @@ class BrowserActivity : ComponentActivity() {
                     val deltaY = event.rawY - downY
                     if (!dragging && (kotlin.math.abs(deltaX) > touchSlop || kotlin.math.abs(deltaY) > touchSlop)) dragging = true
                     if (dragging) {
-                        view.x = (startX + deltaX).coerceIn(dp(8).toFloat(), (controlsOverlay.width - view.width - dp(8)).coerceAtLeast(dp(8)).toFloat())
-                        view.y = (startY + deltaY).coerceIn(dp(8).toFloat(), (controlsOverlay.height - view.height - dp(8)).coerceAtLeast(dp(8)).toFloat())
-                        if (controlsExpanded) positionControlsPanel()
+                        view.x = startX + deltaX
+                        view.y = startY + deltaY
+                        positionControlsPanel()
                     }
                     true
                 }
@@ -356,7 +395,7 @@ class BrowserActivity : ComponentActivity() {
 
     private fun expandFloatingControls() {
         controlsExpanded = true
-        controlsPanel.visibility = View.VISIBLE
+        controlsViewport.visibility = View.VISIBLE
         controlsFab.text = "×"
         controlsFab.contentDescription = "关闭浏览器工具"
         positionControlsPanel()
@@ -364,36 +403,77 @@ class BrowserActivity : ComponentActivity() {
 
     private fun collapseFloatingControls() {
         controlsExpanded = false
-        controlsPanel.visibility = View.GONE
+        controlsViewport.visibility = View.GONE
+        address.clearFocus()
+        WindowInsetsControllerCompat(window, browserStage).hide(WindowInsetsCompat.Type.ime())
         controlsFab.text = "☰"
         controlsFab.contentDescription = "打开浏览器工具"
     }
 
     private fun positionControlsPanel() {
-        controlsPanel.post {
-            if (!controlsExpanded || controlsOverlay.width == 0 || controlsPanel.height == 0) return@post
+        controlsOverlay.post {
+            if (isDestroyed || controlsOverlay.width == 0 || controlsFab.width == 0) return@post
             val margin = dp(8)
-            val maxX = (controlsOverlay.width - controlsPanel.width - margin).coerceAtLeast(margin)
-            val x = (controlsFab.x + controlsFab.width - controlsPanel.width).toInt().coerceIn(margin, maxX)
-            val above = (controlsFab.y - controlsPanel.height - dp(10)).toInt()
-            val maxY = (controlsOverlay.height - controlsPanel.height - margin).coerceAtLeast(margin)
-            val y = if (above >= margin) above.coerceAtMost(maxY) else (controlsFab.y + controlsFab.height + dp(10)).toInt().coerceIn(margin, maxY)
-            controlsPanel.x = x.toFloat()
-            controlsPanel.y = y.toFloat()
+            val gap = dp(10)
+            val left = safeInsets.left + margin
+            val top = safeInsets.top + margin
+            val right = (controlsOverlay.width - safeInsets.right - margin).coerceAtLeast(left + 1)
+            val bottom = (controlsOverlay.height - safeInsets.bottom - margin).coerceAtLeast(top + 1)
+            val maxFabX = (right - controlsFab.width).coerceAtLeast(left)
+            val maxFabY = (bottom - controlsFab.height).coerceAtLeast(top)
+            if (!fabPlaced) {
+                controlsFab.x = (maxFabX - margin).coerceAtLeast(left).toFloat()
+                controlsFab.y = (maxFabY - gap).coerceAtLeast(top).toFloat()
+                fabPlaced = true
+            }
+            controlsFab.x = controlsFab.x.coerceIn(left.toFloat(), maxFabX.toFloat())
+            controlsFab.y = controlsFab.y.coerceIn(top.toFloat(), maxFabY.toFloat())
+            if (!controlsExpanded) return@post
+
+            val above = (controlsFab.y - gap - top).toInt().coerceAtLeast(0)
+            val below = (bottom - controlsFab.y - controlsFab.height - gap).toInt().coerceAtLeast(0)
+            val before = (controlsFab.x - gap - left).toInt().coerceAtLeast(0)
+            val after = (right - controlsFab.x - controlsFab.width - gap).toInt().coerceAtLeast(0)
+            // On a short landscape window, put the scrollable panel beside the button.
+            val beside = maxOf(above, below) < dp(120) && maxOf(before, after) >= dp(180)
+            val width = minOf(dp(348), if (beside) maxOf(before, after) else right - left).coerceAtLeast(1)
+            controlsPanel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            val height = minOf(controlsPanel.measuredHeight, if (beside) bottom - top else maxOf(above, below)).coerceAtLeast(1)
+            val params = controlsViewport.layoutParams as FrameLayout.LayoutParams
+            if (params.width != width || params.height != height) {
+                params.width = width
+                params.height = height
+                controlsViewport.layoutParams = params
+            }
+            controlsViewport.x = if (beside) {
+                if (before >= after) controlsFab.x - gap - width else controlsFab.x + controlsFab.width + gap
+            } else (controlsFab.x + controlsFab.width - width).coerceIn(left.toFloat(), (right - width).toFloat())
+            controlsViewport.y = if (beside) {
+                controlsFab.y.coerceIn(top.toFloat(), (bottom - height).toFloat())
+            } else if (above >= below) controlsFab.y - gap - height else controlsFab.y + controlsFab.height + gap
         }
     }
 
     private fun closeBrowserAndReturn() {
-        if (isFinishing) return
+        if (isFinishing || closingBrowser) return
         collapseFloatingControls()
-        BrowserSessions.closeSpace(this, spaceId, preserveTabs = true)
-        clearSavedTabs(this, spaceId)
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        })
+        BrowserSessions.closeSpace(this, spaceId, preserveTabs = false)
     }
 
     private fun addTab(initialUrl: String?, makeActive: Boolean): WebView {
         val normalizedInitialUrl = initialUrl?.takeIf(String::isNotBlank)?.let(InputValidation::url)
         val webView = WebView(this)
-        BrowserProfiles.attach(webView, spaceId)
+        try {
+            BrowserProfiles.attach(webView, spaceId)
+        } catch (error: Exception) {
+            webView.destroy()
+            throw error
+        }
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -410,7 +490,8 @@ class BrowserActivity : ComponentActivity() {
             download(url, userAgent, contentDisposition, mimeType)
         })
         webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = routeUrl(request.url)
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                routeUrl(request.url, request.isForMainFrame && request.hasGesture())
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 tabs.firstOrNull { it.webView === view }?.savedUrl = url?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
                 if (!restoringTabs) persistTabs()
@@ -481,7 +562,10 @@ class BrowserActivity : ComponentActivity() {
         val tab = Tab(nextTabId++, webView, "新标签", normalizedInitialUrl)
         tabs += tab
         pageHost.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        if (makeActive) activate(tab.id) else webView.visibility = View.GONE
+        if (makeActive) activate(tab.id) else {
+            webView.visibility = View.GONE
+            syncTabLifecycles()
+        }
         renderTabs()
         if (normalizedInitialUrl != null) webView.loadUrl(normalizedInitialUrl)
         if (!restoringTabs) persistTabs()
@@ -498,16 +582,15 @@ class BrowserActivity : ComponentActivity() {
         address.clearFocus()
     }
 
-    private fun routeUrl(uri: Uri): Boolean {
+    private fun routeUrl(uri: Uri, allowExternal: Boolean): Boolean {
         val scheme = uri.scheme?.lowercase()
         if (scheme == "http" || scheme == "https") return false
         if (scheme == "about" || scheme == "blob" || scheme == "data") return false
         if (scheme == "javascript" || scheme == "file" || scheme == "content") return true
+        if (!allowExternal) return true
         return try {
-            val intent = if (scheme == "intent") Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
-                else Intent(Intent.ACTION_VIEW, uri)
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (intent.resolveActivity(packageManager) != null) startActivity(intent)
+            val externalIntent = ExternalNavigation.resolve(this, uri)
+            if (externalIntent != null) startActivity(externalIntent)
             else Toast.makeText(this, "此链接没有可用的安卓应用。", Toast.LENGTH_SHORT).show()
             true
         } catch (_: Exception) {
@@ -538,9 +621,21 @@ class BrowserActivity : ComponentActivity() {
         val selected = tabs.firstOrNull { it.id == id } ?: return
         activeTabId = id
         tabs.forEach { it.webView.visibility = if (it.id == id) View.VISIBLE else View.GONE }
+        syncTabLifecycles()
         address.setText(selected.webView.url.orEmpty())
         status.text = selected.webView.title?.takeIf(String::isNotBlank) ?: "应用内浏览器 · 独立账号空间"
         renderTabs()
+        persistTabs()
+    }
+
+    private fun syncTabLifecycles() {
+        tabs.forEach { tab ->
+            val shouldResume = browserResumed && tab.id == activeTabId && !closingBrowser
+            if (tab.resumed != shouldResume) {
+                if (shouldResume) tab.webView.onResume() else tab.webView.onPause()
+                tab.resumed = shouldResume
+            }
+        }
     }
 
     private fun renderTabs() {
@@ -576,6 +671,7 @@ class BrowserActivity : ComponentActivity() {
             val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(6) }
             tabStrip.addView(chip, params)
         }
+        if (::controlsViewport.isInitialized && controlsExpanded) positionControlsPanel()
     }
 
     private fun updateTabButtons() {
@@ -617,15 +713,17 @@ class BrowserActivity : ComponentActivity() {
         tabs.clear()
     }
 
-    private fun restoreSession(startIntent: Intent) {
+    private fun restoreSession(startIntent: Intent, savedInstanceState: Bundle?) {
         val savedUrls = loadSavedTabs()
         val command = startIntent.getStringExtra(EXTRA_COMMAND) ?: COMMAND_OPEN_SPACE
         val launchUrl = startIntent.getStringExtra(EXTRA_URL)
         restoringTabs = true
         try {
-            savedUrls.forEachIndexed { index, url -> addTab(url, makeActive = index == savedUrls.lastIndex) }
+            val activeIndex = savedInstanceState?.getInt(STATE_ACTIVE_TAB, savedUrls.lastIndex)
+                ?: getSharedPreferences(TAB_PREFERENCES, MODE_PRIVATE).getInt("$profileName-active", savedUrls.lastIndex)
+            savedUrls.forEachIndexed { index, url -> addTab(url, makeActive = index == activeIndex.coerceIn(0, savedUrls.lastIndex)) }
             if (savedUrls.isEmpty()) addTab(launchUrl, makeActive = true)
-            else if (command == COMMAND_OPEN_TAB && !launchUrl.isNullOrBlank()) addTab(launchUrl, makeActive = true)
+            else if (savedInstanceState == null && command == COMMAND_OPEN_TAB && !launchUrl.isNullOrBlank()) addTab(launchUrl, makeActive = true)
         } finally {
             restoringTabs = false
         }
@@ -646,21 +744,33 @@ class BrowserActivity : ComponentActivity() {
     }
 
     private fun persistTabs() {
-        if (!::spaceId.isInitialized || restoringTabs) return
+        if (!::profileName.isInitialized || !sessionReady || restoringTabs || tabsDestroyed || closingBrowser) return
         val array = JSONArray()
         tabs.forEach { tab -> array.put(tab.savedUrl ?: "") }
-        getSharedPreferences(TAB_PREFERENCES, MODE_PRIVATE).edit().putString(profileName, array.toString()).apply()
+        getSharedPreferences(TAB_PREFERENCES, MODE_PRIVATE).edit()
+            .putString(profileName, array.toString())
+            .putInt("$profileName-active", tabs.indexOfFirst { it.id == activeTabId })
+            .apply()
     }
 
+    private fun consumeOpenCommand() {
+        // An Activity recreation must not replay the command that originally opened it.
+        setIntent(Intent(intent).apply {
+            putExtra(EXTRA_COMMAND, COMMAND_FOCUS)
+            removeExtra(EXTRA_URL)
+        })
+    }
 
     private fun currentTab(): Tab? = tabs.firstOrNull { it.id == activeTabId }
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val TAB_PREFERENCES = "browser-tab-sessions"
+        private const val STATE_ACTIVE_TAB = "active-tab-index"
         fun clearSavedTabs(context: android.content.Context, spaceId: String) {
             context.getSharedPreferences(TAB_PREFERENCES, MODE_PRIVATE).edit()
-                .remove(BrowserProfiles.name(spaceId)).apply()
+                .remove(BrowserProfiles.name(spaceId))
+                .remove("${BrowserProfiles.name(spaceId)}-active").apply()
         }
         const val ACTION_BROWSER = "com.multichrome.android.BROWSER"
         const val EXTRA_SPACE_ID = "spaceId"

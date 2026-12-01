@@ -2,8 +2,8 @@ import type {
   AppSnapshot, ConfigurationConflictMode, ConfigurationData, ConfigurationImportPreview,
   ConfigurationImportResult, MultiChromeAPI,
 } from '../shared/types';
-import { mergeConfiguration, portableFromApp } from '../shared/transfer';
 import { parseConfigurationData } from '../shared/transfer';
+import { mergeAndroidConfiguration } from './importMerge';
 
 type ImportFilePayload = {
   token: string;
@@ -18,6 +18,7 @@ declare global {
     NativeBridge?: { invoke(callId: string, method: string, argsJson: string): void; invokeChunk(callId: string, method: string, index: number, total: number, chunk: string): void };
     __multiChromeResolve?: (callId: string, ok: boolean, payloadJson: string) => void;
     __multiChromeResolveChunk?: (callId: string, ok: boolean, index: number, total: number, chunk: string) => void;
+    __multiChromeProcessingStarted?: (callId: string) => void;
   }
 }
 
@@ -28,13 +29,18 @@ function nativeCall<T>(method: string, args: unknown[] = []): Promise<T> {
   if (!bridge) return Promise.reject(new Error('安卓原生服务未连接，请关闭后重新打开应用。'));
   const callId = crypto.randomUUID();
   return new Promise<T>((resolve, reject) => {
-    const timer = window.setTimeout(() => {
-      delete pendingCalls[callId];
-      responseChunks.delete(callId);
-      reject(new Error('安卓服务响应超时，请重试。'));
-    }, 120_000);
-    pendingCalls[callId] = (ok, payloadJson) => {
-      window.clearTimeout(timer);
+    let timer: number | undefined;
+    const startProcessing = () => {
+      // A repeated native signal must not extend a processing deadline.
+      if (timer !== undefined) return;
+      timer = window.setTimeout(() => {
+        delete pendingCalls[callId];
+        responseChunks.delete(callId);
+        reject(new Error('安卓服务响应超时，请重试。'));
+      }, 120_000);
+    };
+    const complete: PendingCall['complete'] = (ok, payloadJson) => {
+      if (timer !== undefined) window.clearTimeout(timer);
       try {
         const payload = JSON.parse(payloadJson) as unknown;
         if (!ok) reject(new Error((payload as { message?: string })?.message || '安卓操作失败。'));
@@ -43,6 +49,10 @@ function nativeCall<T>(method: string, args: unknown[] = []): Promise<T> {
         reject(error instanceof Error ? error : new Error('安卓响应格式无效。'));
       }
     };
+    pendingCalls[callId] = { complete, startProcessing };
+    // The document picker is a human interaction and may remain open indefinitely.
+    // Native code starts the processing deadline after the user selects a file.
+    if (method !== 'exportConfiguration' && method !== 'previewConfigurationImport') startProcessing();
     try {
       const argsJson = JSON.stringify(args);
       if (argsJson.length <= BRIDGE_CHUNK_CHARS) bridge.invoke(callId, method, argsJson);
@@ -58,7 +68,7 @@ function nativeCall<T>(method: string, args: unknown[] = []): Promise<T> {
       }
     }
     catch (error) {
-      window.clearTimeout(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
       delete pendingCalls[callId];
       responseChunks.delete(callId);
       reject(error instanceof Error ? error : new Error('无法调用安卓服务。'));
@@ -66,7 +76,7 @@ function nativeCall<T>(method: string, args: unknown[] = []): Promise<T> {
   });
 }
 
-type PendingCall = (ok: boolean, payloadJson: string) => void;
+type PendingCall = { complete: (ok: boolean, payloadJson: string) => void; startProcessing: () => void };
 type ResponseChunks = { ok: boolean; total: number; chunks: Array<string | undefined>; received: number };
 const pendingCalls: Record<string, PendingCall> = Object.create(null) as Record<string, PendingCall>;
 const responseChunks = new Map<string, ResponseChunks>();
@@ -77,11 +87,13 @@ function resolvePending(callId: string, ok: boolean, payloadJson: string) {
   if (!resolve) return;
   delete pendingCalls[callId];
   responseChunks.delete(callId);
-  resolve(ok, payloadJson);
+  resolve.complete(ok, payloadJson);
 }
 
 window.__multiChromeResolve = resolvePending;
+window.__multiChromeProcessingStarted = callId => pendingCalls[callId]?.startProcessing();
 window.__multiChromeResolveChunk = (callId, ok, index, total, chunk) => {
+  if (!pendingCalls[callId]) return;
   if (!Number.isInteger(index) || !Number.isInteger(total) || total < 1 || total > 256 || index < 0 || index >= total) {
     resolvePending(callId, false, JSON.stringify({ message: '安卓响应分块格式无效。' }));
     return;
@@ -136,8 +148,8 @@ export function createAndroidAPI(): MultiChromeAPI {
         exportedAt: payload.exportedAt,
         counts: payload.counts,
         summaries: {
-          'keep-local': mergeConfiguration(current.data, incoming, 'keep-local').summary,
-          'use-imported': mergeConfiguration(current.data, incoming, 'use-imported').summary,
+          'keep-local': mergeAndroidConfiguration(current.data, incoming, 'keep-local').summary,
+          'use-imported': mergeAndroidConfiguration(current.data, incoming, 'use-imported').summary,
         },
       };
     },
@@ -145,8 +157,8 @@ export function createAndroidAPI(): MultiChromeAPI {
       const incoming = pendingImports.get(token);
       if (!incoming) throw new Error('导入预览已失效，请重新选择配置文件。');
       const current = await nativeCall<AppSnapshot>('snapshot');
-      const merged = mergeConfiguration(current.data, incoming, mode);
-      const applied = await nativeCall<ApplyPayload>('applyConfigurationImport', [token, mode, portableFromApp(merged.data)]);
+      const merged = mergeAndroidConfiguration(current.data, incoming, mode);
+      const applied = await nativeCall<ApplyPayload>('applyConfigurationImport', [token, mode, merged.portable]);
       pendingImports.delete(token);
       return { ...applied, summary: merged.summary } satisfies ConfigurationImportResult;
     },
