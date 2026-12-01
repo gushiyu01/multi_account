@@ -203,7 +203,7 @@ class BrowserActivity : ComponentActivity() {
             textSize = 16f
             hint = "输入网址或搜索内容"
             imeOptions = EditorInfo.IME_ACTION_GO
-            isSelectAllOnFocus = true
+            setSelectAllOnFocus(true)
             setPadding(dp(12), 0, dp(12), 0)
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(Color.WHITE)
