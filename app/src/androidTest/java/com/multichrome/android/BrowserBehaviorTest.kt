@@ -2,16 +2,19 @@ package com.multichrome.android
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.graphics.Insets
+import androidx.core.view.DisplayCutoutCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
@@ -157,18 +160,25 @@ class BrowserBehaviorTest {
                 val stage = browserStage(activity)
                 stage.layoutParams = LinearLayout.LayoutParams(dp(activity, 320), dp(activity, 480))
             }
-            instrumentation.waitForIdleSync()
+            awaitBrowserLayout(scenario)
             scenario.onActivity { activity ->
                 val stage = browserStage(activity)
                 assertEquals(dp(activity, 320), stage.width)
+                val cutoutInsets = Insets.of(dp(activity, 12), dp(activity, 24), 0, 0)
                 val insets = WindowInsetsCompat.Builder()
-                    .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(dp(activity, 12), dp(activity, 24), 0, 0))
+                    .setDisplayCutout(DisplayCutoutCompat(Rect(cutoutInsets.left, cutoutInsets.top, 0, 0), listOf(Rect(0, 0, cutoutInsets.left, cutoutInsets.top))))
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), cutoutInsets)
                     .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, dp(activity, 180)))
-                    .setVisible(WindowInsetsCompat.Type.ime(), true)
+                    .setVisible(WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime(), true)
                     .build()
-                ViewCompat.dispatchApplyWindowInsets(stage, insets)
+                assertEquals("The synthetic cutout must survive platform conversion", cutoutInsets, insets.getInsets(WindowInsetsCompat.Type.displayCutout()))
+                // Supply the same fixture on subsequent window dispatches too: resizing the
+                // WebView can otherwise replace a one-off injection with the real, cutout-free insets.
+                val fixtureHost = stage.parent as View
+                ViewCompat.setOnApplyWindowInsetsListener(fixtureHost) { _, _ -> insets }
+                ViewCompat.dispatchApplyWindowInsets(fixtureHost, insets)
             }
-            instrumentation.waitForIdleSync()
+            awaitBrowserLayout(scenario)
             scenario.onActivity { activity ->
                 val stage = browserStage(activity)
                 val safeLeft = dp(activity, 12)
@@ -176,21 +186,23 @@ class BrowserBehaviorTest {
                 val safeBottom = stage.height - dp(activity, 180)
                 val fab = findDescription(activity.window.decorView, "关闭浏览器工具")!!
                 val tools = panel(activity)
-                for (control in listOf(fab, tools)) {
-                    assertTrue(control.x >= safeLeft)
-                    assertTrue(control.y >= safeTop)
-                    assertTrue("Controls overflow the narrow window", control.x + control.width <= stage.width)
-                    assertTrue("Keyboard covers controls", control.y + control.height <= safeBottom)
-                }
                 val pageHost = webViews(activity).single().parent as View
-                assertEquals(dp(activity, 180), (pageHost.layoutParams as FrameLayout.LayoutParams).bottomMargin)
+                val pageBottom = (pageHost.layoutParams as FrameLayout.LayoutParams).bottomMargin
+                for (control in listOf(fab, tools)) {
+                    val diagnostic = "${control.contentDescription}: x=${control.x}, y=${control.y}, width=${control.width}, height=${control.height}; safe=[$safeLeft,$safeTop,${stage.width},$safeBottom], stage=${stage.width}x${stage.height}, pageBottom=$pageBottom"
+                    assertTrue("Controls overlap the left cutout: $diagnostic", control.x >= safeLeft)
+                    assertTrue("Controls overlap the top cutout: $diagnostic", control.y >= safeTop)
+                    assertTrue("Controls overflow the narrow window: $diagnostic", control.x + control.width <= stage.width)
+                    assertTrue("Keyboard covers controls: $diagnostic", control.y + control.height <= safeBottom)
+                }
+                assertEquals(dp(activity, 180), pageBottom)
                 // Changing just the available window size must also recalculate panel width.
                 stage.layoutParams = LinearLayout.LayoutParams(dp(activity, 280), dp(activity, 480))
             }
-            instrumentation.waitForIdleSync()
+            awaitBrowserLayout(scenario)
             scenario.onActivity { activity ->
                 val tools = panel(activity)
-                assertTrue(tools.x + tools.width <= browserStage(activity).width)
+                assertTrue("After resize: panel x=${tools.x}, width=${tools.width}, stage width=${browserStage(activity).width}", tools.x + tools.width <= browserStage(activity).width)
             }
         }
     }
@@ -235,6 +247,28 @@ class BrowserBehaviorTest {
     }
 
     private fun localUrl(path: String) = "http://127.0.0.1:${localServer.localPort}/$path"
+
+    private fun awaitBrowserLayout(scenario: ActivityScenario<BrowserActivity>) {
+        // The first frame lays out the resized parent, whose listener posts panel positioning.
+        // The second frame applies the resulting panel size. Queue idleness alone covers neither.
+        repeat(2) {
+            val drawn = CountDownLatch(1)
+            scenario.onActivity { activity ->
+                val stage = browserStage(activity)
+                stage.post {
+                    stage.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                        override fun onPreDraw(): Boolean {
+                            stage.viewTreeObserver.removeOnPreDrawListener(this)
+                            drawn.countDown()
+                            return true
+                        }
+                    })
+                    stage.invalidate()
+                }
+            }
+            assertTrue("Browser layout did not reach pre-draw", drawn.await(10, TimeUnit.SECONDS))
+        }
+    }
 
     private fun requireProfiles() {
         var supported = false
