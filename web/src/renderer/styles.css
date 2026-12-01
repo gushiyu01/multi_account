@@ -104,7 +104,7 @@ a { color: inherit; }
 .site-page-heading .site-heading h2 { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .site-page-heading .site-heading-actions .button { margin-left: 5px; padding: 8px 10px; }
 .site-workspace { display: grid; grid-template-columns: clamp(240px, 26%, 300px) minmax(0, 1fr); gap: 18px; align-items: start; }
-.account-panel { position: sticky; top: 0; min-width: 0; background: #fff; border: 1px solid #e4e8df; border-radius: 12px; }
+.account-panel { position: sticky; top: 0; width: 100%; min-width: 0; background: #fff; border: 1px solid #e4e8df; border-radius: 12px; }
 .account-list-heading { display: flex; align-items: center; gap: 7px; padding: 12px; border-bottom: 1px solid #edf0e8; }
 .account-list-heading h3 { flex-shrink: 0; margin: 0; font-size: 12px; font-weight: 600; color: #536b47; }
 .account-list-heading > span { flex-shrink: 0; white-space: nowrap; font-size: 9px; color: #89967f; background: #f0f4e9; padding: 3px 5px; border-radius: 5px; }
@@ -118,13 +118,13 @@ a { color: inherit; }
 .account-list { display: flex; flex-direction: column; gap: 7px; max-height: clamp(240px, calc(100vh - 360px), 620px); overflow-y: auto; overflow-x: hidden; padding: 8px; overscroll-behavior: contain; }
 .account-list-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 30px 10px; color: #91a087; font-size: 11px; }
 .account-results-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; }
-.account-row { flex-shrink: 0; width: 100%; min-width: 0; min-height: 86px; padding: 12px 10px; display: flex; align-items: center; gap: 9px; border: 1px solid transparent; background: #fbfcf8; border-radius: 8px; text-align: left; color: #718167; }
+.account-row { flex-shrink: 0; width: 100%; min-width: 0; min-height: 86px; padding: 12px 10px; display: grid; grid-template-columns: 29px minmax(0, 1fr) 14px; align-items: center; gap: 9px; border: 1px solid transparent; background: #fbfcf8; border-radius: 8px; text-align: left; color: #718167; writing-mode: horizontal-tb; }
 .account-row.active { border-color: #99b791; background: #edf4e8; box-shadow: 0 0 0 1px #99b79109; }
 .account-row:hover { border-color: #b4c9a8; }
 .account-row > svg { color: #acbaa1; }
 .account-row.active > svg { color: #628753; }
-.account-copy { flex: 1; min-width: 0; }
-.account-copy strong, .account-copy small, .account-note { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-copy { display: flex; flex-direction: column; width: 100%; min-width: 0; writing-mode: horizontal-tb; }
+.account-copy strong, .account-copy small, .account-note { display: block; width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; writing-mode: horizontal-tb; }
 .account-copy strong { font-size: 12px; font-weight: 600; color: #536b47; }
 .account-copy small { font-size: 10px; color: #8d9b80; margin-top: 5px; }
 .account-note { font-size: 10px; color: #7e9070; margin-top: 5px; }
@@ -395,10 +395,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: #416d36; width: 13px
   .site-page-heading { display: block; }
   .site-page-heading > .site-heading { width: 100%; }
   .site-page-heading > .page-heading-copy { padding: 18px 3px; }
-  .site-workspace { display: flex; flex-direction: column; gap: 12px; }
-  .account-panel { width: 100%; min-width: 0; position: static; }
-  .account-list { max-height: 32dvh; }
-  .space-detail { min-width: 0; padding: 16px 13px; border-radius: 11px; }
+  .site-workspace { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+  .account-panel { align-self: stretch; width: 100%; min-width: 0; position: static; }
+  .account-list { width: 100%; max-height: 32dvh; }
+  .account-row { grid-template-columns: 32px minmax(0, 1fr) 18px; gap: 8px; padding: 12px 10px; }
+  .account-copy { width: 100%; min-width: 0; }
+  .space-detail { width: 100%; min-width: 0; padding: 16px 13px; border-radius: 11px; }
   .detail-heading { gap: 10px; }
   .space-emblem { width: 42px; height: 42px; flex: 0 0 42px; }
   .detail-title { min-width: 0; }

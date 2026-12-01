@@ -10,6 +10,8 @@ import org.json.JSONArray
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
@@ -45,9 +47,13 @@ class BrowserActivity : ComponentActivity() {
     private lateinit var spaceId: String
     private lateinit var profileName: String
     private lateinit var tabStrip: LinearLayout
+    private lateinit var browserStage: FrameLayout
     private lateinit var pageHost: FrameLayout
     private lateinit var address: EditText
     private lateinit var status: TextView
+    private lateinit var controlsOverlay: FrameLayout
+    private lateinit var controlsPanel: LinearLayout
+    private lateinit var controlsFab: TextView
     private lateinit var picker: ActivityResultLauncher<Intent>
     private val tabs = mutableListOf<Tab>()
     private var nextTabId = 1
@@ -55,6 +61,7 @@ class BrowserActivity : ComponentActivity() {
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
     private var tabsDestroyed = false
     private var restoringTabs = false
+    private var controlsExpanded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -122,11 +129,12 @@ class BrowserActivity : ComponentActivity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         val web = currentTab()?.webView
-        if (web?.canGoBack() == true) web.goBack() else super.onBackPressed()
+        if (web?.canGoBack() == true) web.goBack() else closeBrowserAndReturn()
     }
 
     fun closeImmediately() {
         persistTabs()
+        controlsExpanded = false
         destroyTabs()
         finish()
     }
@@ -148,46 +156,19 @@ class BrowserActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
         }
-        val toolbar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(6), dp(6), dp(5))
-            setBackgroundColor(Color.rgb(247, 248, 246))
-        }
-        toolbar.addView(actionButton("管理") { finish() }.apply {
-            contentDescription = "返回 MultiChrome 管理界面"
-        })
-        toolbar.addView(actionButton("‹") { currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() } })
-        toolbar.addView(actionButton("›") { currentTab()?.webView?.let { if (it.canGoForward()) it.goForward() } })
-        toolbar.addView(actionButton("↻") { currentTab()?.webView?.reload() })
-        address = EditText(this).apply {
-            setSingleLine(true)
-            textSize = 14f
-            hint = "https://example.com"
-            imeOptions = EditorInfo.IME_ACTION_GO
-            setPadding(dp(10), 0, dp(10), 0)
-            setBackgroundColor(Color.WHITE)
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
-                    navigateFromAddress(); true
-                } else false
-            }
-        }
-        toolbar.addView(address, LinearLayout.LayoutParams(0, dp(42), 1f))
-        toolbar.addView(actionButton("转到") { navigateFromAddress() })
-        toolbar.addView(actionButton("＋") { addTab(null, makeActive = true) })
-        root.addView(toolbar)
-
         val tabScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             setBackgroundColor(Color.rgb(247, 248, 246))
         }
         tabStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(6), 0, dp(6), dp(6)) }
         tabScroll.addView(tabStrip)
-        root.addView(tabScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)))
+        root.addView(tabScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
 
+        browserStage = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         pageHost = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
-        root.addView(pageHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        browserStage.addView(pageHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        buildFloatingControls()
+        root.addView(browserStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         status = TextView(this).apply {
             textSize = 11f
             setTextColor(Color.rgb(104, 122, 91))
@@ -196,6 +177,199 @@ class BrowserActivity : ComponentActivity() {
         }
         root.addView(status)
         setContentView(root)
+    }
+
+    private fun buildFloatingControls() {
+        controlsOverlay = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+
+        controlsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.rgb(226, 233, 222))
+            }
+            elevation = dp(12).toFloat()
+            visibility = View.GONE
+        }
+
+        address = EditText(this).apply {
+            setSingleLine(true)
+            textSize = 16f
+            hint = "输入网址或搜索内容"
+            imeOptions = EditorInfo.IME_ACTION_GO
+            isSelectAllOnFocus = true
+            setPadding(dp(12), 0, dp(12), 0)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), Color.rgb(220, 228, 216))
+            }
+            contentDescription = "网址和搜索内容"
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
+                    navigateFromAddress()
+                    collapseFloatingControls()
+                    true
+                } else false
+            }
+        }
+        val addressRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        addressRow.addView(address, LinearLayout.LayoutParams(0, dp(52), 1f))
+        addressRow.addView(controlButton("转到", "在当前标签打开网址") { navigateFromAddress(); collapseFloatingControls() }, LinearLayout.LayoutParams(dp(58), dp(52)).apply { marginStart = dp(6) })
+        addressRow.addView(controlButton("＋", "新建标签") { addTab(null, makeActive = true); collapseFloatingControls() }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(4) })
+        controlsPanel.addView(addressRow)
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        actionRow.addView(controlButton("管理", "关闭浏览器并返回 MultiChrome 管理界面") { closeBrowserAndReturn() }, weightedControlParams())
+        actionRow.addView(controlButton("后退", "网页后退") { currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() } }, weightedControlParams())
+        actionRow.addView(controlButton("前进", "网页前进") { currentTab()?.webView?.let { if (it.canGoForward()) it.goForward() } }, weightedControlParams())
+        actionRow.addView(controlButton("刷新", "刷新网页") { currentTab()?.webView?.reload() }, weightedControlParams())
+        controlsPanel.addView(actionRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(6) })
+
+        val panelWidth = minOf(dp(348), resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(260))
+        controlsOverlay.addView(controlsPanel, FrameLayout.LayoutParams(panelWidth, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        controlsFab = TextView(this).apply {
+            text = "☰"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(36, 91, 71))
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+            }
+            elevation = dp(10).toFloat()
+            contentDescription = "打开浏览器工具"
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { if (controlsExpanded) collapseFloatingControls() else expandFloatingControls() }
+        }
+        val fabParams = FrameLayout.LayoutParams(dp(58), dp(58), Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = dp(16)
+            bottomMargin = dp(18)
+        }
+        controlsOverlay.addView(controlsFab, fabParams)
+        controlsOverlay.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            controlsFab.post {
+                if (controlsOverlay.width == 0 || controlsOverlay.height == 0) return@post
+                val maxX = (controlsOverlay.width - controlsFab.width - dp(8)).coerceAtLeast(dp(8))
+                val maxY = (controlsOverlay.height - controlsFab.height - dp(8)).coerceAtLeast(dp(8))
+                controlsFab.x = controlsFab.x.coerceIn(dp(8).toFloat(), maxX.toFloat())
+                controlsFab.y = controlsFab.y.coerceIn(dp(8).toFloat(), maxY.toFloat())
+                if (controlsExpanded) positionControlsPanel()
+            }
+        }
+        controlsOverlay.post {
+            val initialLeft = (controlsOverlay.width - controlsFab.width - dp(16)).coerceAtLeast(dp(8))
+            val initialTop = (controlsOverlay.height - controlsFab.height - dp(18)).coerceAtLeast(dp(8))
+            controlsFab.x = initialLeft.toFloat()
+            controlsFab.y = initialTop.toFloat()
+        }
+        installDragBehavior()
+        browserStage.addView(controlsOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun weightedControlParams() = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+        marginEnd = dp(3)
+    }
+
+    private fun controlButton(label: String, description: String, action: () -> Unit) = Button(this).apply {
+        text = label
+        contentDescription = description
+        textSize = 14f
+        isAllCaps = false
+        minWidth = dp(48)
+        minimumWidth = dp(48)
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        setPadding(dp(5), 0, dp(5), 0)
+        setOnClickListener { action() }
+    }
+
+    private fun installDragBehavior() {
+        var downX = 0f
+        var downY = 0f
+        var startX = 0f
+        var startY = 0f
+        var dragging = false
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        controlsFab.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = view.x
+                    startY = view.y
+                    dragging = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val deltaX = event.rawX - downX
+                    val deltaY = event.rawY - downY
+                    if (!dragging && (kotlin.math.abs(deltaX) > touchSlop || kotlin.math.abs(deltaY) > touchSlop)) dragging = true
+                    if (dragging) {
+                        view.x = (startX + deltaX).coerceIn(dp(8).toFloat(), (controlsOverlay.width - view.width - dp(8)).coerceAtLeast(dp(8)).toFloat())
+                        view.y = (startY + deltaY).coerceIn(dp(8).toFloat(), (controlsOverlay.height - view.height - dp(8)).coerceAtLeast(dp(8)).toFloat())
+                        if (controlsExpanded) positionControlsPanel()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!dragging) view.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+    }
+
+    private fun expandFloatingControls() {
+        controlsExpanded = true
+        controlsPanel.visibility = View.VISIBLE
+        controlsFab.text = "×"
+        controlsFab.contentDescription = "关闭浏览器工具"
+        positionControlsPanel()
+    }
+
+    private fun collapseFloatingControls() {
+        controlsExpanded = false
+        controlsPanel.visibility = View.GONE
+        controlsFab.text = "☰"
+        controlsFab.contentDescription = "打开浏览器工具"
+    }
+
+    private fun positionControlsPanel() {
+        controlsPanel.post {
+            if (!controlsExpanded || controlsOverlay.width == 0 || controlsPanel.height == 0) return@post
+            val margin = dp(8)
+            val maxX = (controlsOverlay.width - controlsPanel.width - margin).coerceAtLeast(margin)
+            val x = (controlsFab.x + controlsFab.width - controlsPanel.width).toInt().coerceIn(margin, maxX)
+            val above = (controlsFab.y - controlsPanel.height - dp(10)).toInt()
+            val maxY = (controlsOverlay.height - controlsPanel.height - margin).coerceAtLeast(margin)
+            val y = if (above >= margin) above.coerceAtMost(maxY) else (controlsFab.y + controlsFab.height + dp(10)).toInt().coerceIn(margin, maxY)
+            controlsPanel.x = x.toFloat()
+            controlsPanel.y = y.toFloat()
+        }
+    }
+
+    private fun closeBrowserAndReturn() {
+        if (isFinishing) return
+        collapseFloatingControls()
+        BrowserSessions.closeSpace(this, spaceId, preserveTabs = true)
+        clearSavedTabs(this, spaceId)
     }
 
     private fun addTab(initialUrl: String?, makeActive: Boolean): WebView {
@@ -371,14 +545,17 @@ class BrowserActivity : ComponentActivity() {
             }
             chip.addView(title)
             val close = TextView(this).apply {
-                text = "  ×"
+                text = "×"
                 textSize = 16f
                 setTextColor(Color.rgb(126, 144, 111))
-                setPadding(dp(5), dp(4), dp(4), dp(4))
+                gravity = Gravity.CENTER
+                minWidth = dp(44)
+                minHeight = dp(44)
+                setPadding(dp(6), dp(6), dp(6), dp(6))
                 setOnClickListener { removeTab(tab.webView) }
             }
             chip.addView(close)
-            val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)).apply { marginEnd = dp(6) }
+            val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(6) }
             tabStrip.addView(chip, params)
         }
     }
@@ -399,8 +576,7 @@ class BrowserActivity : ComponentActivity() {
         removed.webView.removeAllViews()
         removed.webView.destroy()
         if (tabs.isEmpty()) {
-            persistTabs()
-            finish()
+            closeBrowserAndReturn()
             return
         }
         persistTabs()
@@ -460,17 +636,6 @@ class BrowserActivity : ComponentActivity() {
 
 
     private fun currentTab(): Tab? = tabs.firstOrNull { it.id == activeTabId }
-    private fun actionButton(label: String, action: () -> Unit) = Button(this).apply {
-        text = label
-        textSize = 12f
-        isAllCaps = false
-        minWidth = 0
-        minimumWidth = 0
-        minHeight = dp(38)
-        minimumHeight = dp(38)
-        setPadding(dp(8), 0, dp(8), 0)
-        setOnClickListener { action() }
-    }
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {

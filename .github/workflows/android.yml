@@ -108,4 +108,4 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           gh release create "$GITHUB_REF_NAME" "$apk" \
             --title "MultiChrome Android ${GITHUB_REF_NAME}" \
-            --notes "Signed Android APK. This release supports in-place updates from the first stable-signed release onward. The initial migration from the CI debug APK requires uninstalling the debug app once because its CI signing key was not retained."
+            --notes "Signed Android APK. Includes corrected portrait account-space layout, draggable browser controls with larger touch targets, and browser-task cleanup on close. Uses the stable signing key so it can update earlier signed releases in place."
