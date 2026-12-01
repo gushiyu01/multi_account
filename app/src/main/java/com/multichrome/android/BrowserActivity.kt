@@ -266,7 +266,7 @@ class BrowserActivity : ComponentActivity() {
             isVerticalScrollBarEnabled = true
             elevation = dp(12).toFloat()
             visibility = View.GONE
-            addView(controlsPanel, ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(controlsPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         address = EditText(this).apply {
