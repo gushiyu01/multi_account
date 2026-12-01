@@ -6,7 +6,7 @@ MultiChrome Android is an independent sibling project to the Windows desktop app
 
 Each account space maps to one AndroidX WebKit profile named from its immutable UUID. All tabs opened in that space share the profile's cookies and site storage, and open tab URLs are restored when the browser is reopened; other account spaces receive separate profiles. The app requires Android System WebView's `MULTI_PROFILE` feature and refuses to open sites when the device does not support it. This avoids silently mixing accounts.
 
-The GitHub authorization page stays in the same profile so it can use the existing GitHub session. GitHub may still ask for first-time consent, reauthentication, or 2FA, and websites control whether they accept embedded browsers. Android manages browser memory; Chrome Memory Saver and Windows window controls do not apply here.
+The GitHub authorization page stays in the same profile so it can use the existing GitHub session. GitHub may still ask for first-time consent, reauthentication, or 2FA, and websites control whether they accept embedded browsers. The in-app browser uses immersive fullscreen; swipe from an edge to temporarily reveal Android system bars. Browser controls and tab switching are available from the draggable floating button. Android manages browser memory; Chrome Memory Saver and Windows window controls do not apply here.
 
 ## Build
 

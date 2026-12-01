@@ -108,4 +108,4 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           gh release create "$GITHUB_REF_NAME" "$apk" \
             --title "MultiChrome Android ${GITHUB_REF_NAME}" \
-            --notes "Signed Android APK. Includes corrected portrait account-space layout, draggable browser controls with larger touch targets, and browser-task cleanup on close. Uses the stable signing key so it can update earlier signed releases in place."
+            --notes "Signed Android APK. Opens web pages immersive fullscreen with draggable browser controls and tab switching inside the floating panel. Swipe from a screen edge to temporarily reveal Android system bars. Uses the stable signing key so it can update earlier signed releases in place."

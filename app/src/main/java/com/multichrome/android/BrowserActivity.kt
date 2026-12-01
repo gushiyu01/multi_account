@@ -36,6 +36,9 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import com.multichrome.android.browser.BrowserProfiles
 import com.multichrome.android.browser.BrowserSessions
@@ -47,6 +50,7 @@ class BrowserActivity : ComponentActivity() {
     private lateinit var spaceId: String
     private lateinit var profileName: String
     private lateinit var tabStrip: LinearLayout
+    private lateinit var tabScroll: HorizontalScrollView
     private lateinit var browserStage: FrameLayout
     private lateinit var pageHost: FrameLayout
     private lateinit var address: EditText
@@ -117,8 +121,14 @@ class BrowserActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        enterFullscreen()
         currentTab()?.webView?.onResume()
         currentTab()?.webView?.resumeTimers()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enterFullscreen()
     }
 
     override fun onPause() {
@@ -147,36 +157,42 @@ class BrowserActivity : ComponentActivity() {
     }
 
     private fun buildBrowserUi() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        window.statusBarColor = Color.rgb(247, 248, 246)
-        window.navigationBarColor = Color.rgb(247, 248, 246)
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
         }
-        val tabScroll = HorizontalScrollView(this).apply {
+        tabScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             setBackgroundColor(Color.rgb(247, 248, 246))
         }
         tabStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(6), 0, dp(6), dp(6)) }
         tabScroll.addView(tabStrip)
-        root.addView(tabScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
 
         browserStage = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         pageHost = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         browserStage.addView(pageHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        buildFloatingControls()
-        root.addView(browserStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         status = TextView(this).apply {
             textSize = 11f
             setTextColor(Color.rgb(104, 122, 91))
             setPadding(dp(12), dp(8), dp(12), dp(8))
             text = "应用内浏览器 · 该空间的标签共享登录状态"
         }
-        root.addView(status)
+        buildFloatingControls()
+        root.addView(browserStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
+        enterFullscreen()
+    }
+
+    private fun enterFullscreen() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     private fun buildFloatingControls() {
@@ -237,6 +253,8 @@ class BrowserActivity : ComponentActivity() {
         actionRow.addView(controlButton("前进", "网页前进") { currentTab()?.webView?.let { if (it.canGoForward()) it.goForward() } }, weightedControlParams())
         actionRow.addView(controlButton("刷新", "刷新网页") { currentTab()?.webView?.reload() }, weightedControlParams())
         controlsPanel.addView(actionRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(6) })
+        controlsPanel.addView(tabScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(6) })
+        controlsPanel.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
 
         val panelWidth = minOf(dp(348), resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(260))
         controlsOverlay.addView(controlsPanel, FrameLayout.LayoutParams(panelWidth, ViewGroup.LayoutParams.WRAP_CONTENT))

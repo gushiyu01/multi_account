@@ -321,7 +321,7 @@ export default function App() {
           </div>
           {!site && !keyword && view === 'sites' && <button className="button secondary" onClick={() => show('site')}><Plus size={16} />先添加一个网站空间</button>}
         </>}
-      </main><footer className="app-footer"><span><i />本机存储 · 登录信息由 {isAndroid ? '账号空间的应用内浏览器' : 'Chrome'} 保管</span><span>MultiChrome Android 1.0.2</span></footer>
+      </main><footer className="app-footer"><span><i />本机存储 · 登录信息由 {isAndroid ? '账号空间的应用内浏览器' : 'Chrome'} 保管</span><span>MultiChrome Android 1.0.3</span></footer>
     </div>
     {notice && <div className={`toast ${notice.error ? 'error' : ''}`} role={notice.error ? 'alert' : 'status'}>{notice.error ? <CircleHelp size={18} /> : <Check size={18} />}<span>{notice.text}</span><button aria-label="关闭提示" onClick={() => setNotice(null)}><X size={15} /></button></div>}
     {modal && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busyRef.current) closeModal(); }}><div className={`modal ${modal === 'settings' || modal === 'import' ? 'settings-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title" ref={modalRef}><form onSubmit={event => { event.preventDefault(); void submit(); }}><div className="modal-heading"><div><span className="eyebrow">{isDelete ? '请确认你的操作' : modal === 'settings' ? '本机配置' : 'MULTICHROME'}</span><h2 id="modal-title">{modalTitle}</h2></div><IconButton title="关闭对话框" disabled={!!busy} onClick={() => closeModal()}><X size={20} /></IconButton></div><div className="modal-body">
